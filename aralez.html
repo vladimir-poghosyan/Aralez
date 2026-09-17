@@ -481,7 +481,7 @@ const Secrets = {
     }
 
     if (!secret.secret) {
-      throw new Error(" required")
+      throw new Error("Secret is required")
     }
 
     if (secret.totpSecret && ! new Set(secret.totpSecret.toUpperCase()).isSubsetOf(new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567="))) {
