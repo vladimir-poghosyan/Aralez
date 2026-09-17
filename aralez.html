@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="robots" content="none">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; frame-src 'self'; font-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'; frame-src 'self'; font-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">
     <link rel="canonical" href="">
     <title>Aralez</title>
     <style>
@@ -481,7 +481,7 @@ const Secrets = {
     }
 
     if (!secret.secret) {
-      throw new Error("Secretis required")
+      throw new Error(" required")
     }
 
     if (secret.totpSecret && ! new Set(secret.totpSecret.toUpperCase()).isSubsetOf(new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567="))) {
@@ -589,7 +589,7 @@ const UI = {
       `<header>${title}</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <label>PIN<input name="pin" type="password" required autocomplete="false" minlength="12" /></label>
+    <label>PIN<input name="pin" type="password" required autocomplete="off" minlength="12" /></label>
   </form>
 </section>
 <footer>
@@ -605,8 +605,8 @@ const UI = {
       `<header>${title}</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <label>PIN<input name="pin" type="password" required autocomplete="false" minlength="12" /></label>
-    <label>Repeat the PIN<input name="pin_again" type="password" required autocomplete="false" minlength="12" /></label>
+    <label>PIN<input name="pin" type="password" required autocomplete="off" minlength="12" /></label>
+    <label>Repeat the PIN<input name="pin_again" type="password" required autocomplete="off" minlength="12" /></label>
   </form>
 </section>
 <footer>
@@ -622,9 +622,9 @@ const UI = {
       `<header>New Secret</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <label>Title<input name="title" type="text" required autocomplete="false" placeholder="Title of the stored secret" /></label>
-    <label>Secret<textarea rows="5" name="secret" required autocomplete="false" placeholder="Secret to be stored"></textarea></label>
-    <label>TOTP Secret<input name="totp_secret" type="text" autocomplete="false" placeholder="Base32 encoded TOTP secret" /></label>
+    <label>Title<input name="title" type="text" required autocomplete="off" placeholder="Title of the stored secret" /></label>
+    <label>Secret<textarea rows="5" name="secret" required autocomplete="off" placeholder="Secret to be stored"></textarea></label>
+    <label>TOTP Secret<input name="totp_secret" type="text" autocomplete="off" placeholder="Base32 encoded TOTP secret" /></label>
     <label>TOTP Hash Algorithm<select disabled name="totp_hash_algorithm"><option value="SHA-1" selected>SHA-1</option><option value="SHA-256">SHA-256</option></select></label>
   </form>
 </section>
@@ -648,7 +648,7 @@ const UI = {
   renderSecret: function(secretId, secret) {
     const totpButton = secret.totpSecret ? `<button type="button" title="TOTP" aria-label="TOTP" data-action="totp">⏱</button>` : "";
     return `<li data-secret="${secretId}">\
-<span class="text-collapse">${secret.title}</span>\
+<span class="text-collapse">${secret.title.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</span>\
 <div class="grid-columns">\
 ${totpButton}\
 <button type="button" title="reveal" aria-label="reveal" data-action="reveal">👁</button>\
