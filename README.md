@@ -4,13 +4,13 @@ Aralez is a minimal, privacy-oriented secret manager designed to store and manag
 
 ## Disclaimer
 
-Aralez is intended as a minimal, privacy-focused secret manager for individuals who prefer not to rely on cloud-based solutions. It is not intended to replace industry-standard password managers and should be used with caution. Always ensure you have backups of your encrypted secrets and remember your PINs, as recovery options are limited.
+Aralez is intended as a minimal, privacy-focused secret manager for individuals who prefer not to rely on cloud-based solutions. It is not intended to replace industry-standard password managers and should be used with caution. Always ensure you have backups of your encrypted secrets and remember your passphrases, as recovery options are limited.
 
 ## Key Features
 
 * Client-side encryption only — nothing unencrypted ever leaves your machine
 
-* Each secret is protected by its own PIN (minimum 12 characters)
+* Each secret is protected by its own passphrase (minimum 12 characters)
 
 * TOTP generation supported for OTP-based authentication
 
@@ -55,14 +55,14 @@ See [aralez.py](https://github.com/vladimir-poghosyan/Aralez/blob/main/aralez.py
 
 ## Security Considerations
 
-* Each secret is encrypted using AES-GCM and a key derived from your PIN using a salted KDF.
+* Each secret is encrypted using AES-GCM and a key derived from your passphrase using a salted KDF.
 
 * Salt is automatically generated and embedded on first use — **you must save the updated file and reload it** before using Aralez securely.
 
 * Aralez does not track you, send data to the cloud, or use third-party libraries — it's entirely self-contained.
 
-* There is no master recovery key — forgetting your PIN means permanent data loss.
+* There is no master recovery key — forgetting your passphrase means permanent data loss.
 
-* Use strong, memorable PINs (12+ characters) and back up your .html file securely.
+* Use strong, memorable passphrases (12+ characters) and back up your .html file securely.
 
 * No External Dependencies: Aralez does not use any third-party libraries, reducing potential attack surfaces.
