@@ -135,6 +135,7 @@
         font-size: 1rem;
         white-space: pre-wrap;
         word-break: break-word;
+        cursor: copy;
       }
 
       button {
@@ -291,40 +292,44 @@ const save = () => {
   })
 };
 
-const getPIN = (dialog, verify = false) => {
-  const pin = dialog.querySelector("input[name='pin']").value;
-  if (!pin) {
-    throw new Error("PIN is required");
+const getPassphrase = (dialog, verify = false) => {
+  const passphrase = dialog.querySelector("input[name='passphrase']").value;
+  if (!passphrase) {
+    throw new Error("Passphrase is required");
   }
 
-  if (pin.length < 12) {
-    throw new Error("PIN must contain at least 12 characters");
+  if (passphrase.length < 12) {
+    throw new Error("Passphrase must contain at least 12 characters");
   }
 
-  if (verify && pin != dialog.querySelector("input[name='pin_again']")?.value) {
-    throw new Error("The entered PIN doesn't match. Please try again");
+  if (!/\p{L}/u.test(passphrase)) {
+    throw new Error("Passphrase must contain at least one letter");
   }
 
-  return pin
+  if (verify && passphrase != dialog.querySelector("input[name='passphrase_again']")?.value) {
+    throw new Error("The entered passphrase doesn't match. Please try again");
+  }
+
+  return passphrase
 };
 
-const encryptSecrets = async function (pin, secret, totpSecret) {
+const encryptSecrets = async function (passphrase, secret, totpSecret) {
   return [
-    await NCryptr.encrypt(pin, secret),
-    totpSecret ? await NCryptr.encrypt(pin, totpSecret) : null
+    await NCryptr.encrypt(passphrase, secret),
+    totpSecret ? await NCryptr.encrypt(passphrase, totpSecret) : null
   ]
 }
 
 const NCryptr = {
   SALT: "",
 
-  deriveKeyFromPIN: async function (pin) {
+  deriveKeyFromPassphrase: async function (passphrase) {
     const encoder = new TextEncoder();
-    const pinBuffer = encoder.encode(pin);
+    const buffer = encoder.encode(passphrase);
 
     const keyMaterial = await crypto.subtle.importKey(
       "raw",
-      pinBuffer,
+      buffer,
       "PBKDF2",
       false,
       ["deriveKey"]
@@ -349,8 +354,8 @@ const NCryptr = {
     return key;
   },
 
-  encrypt: async function (pin, message) {
-    const key = await this.deriveKeyFromPIN(pin);
+  encrypt: async function (passphrase, message) {
+    const key = await this.deriveKeyFromPassphrase(passphrase);
     const encoder = new TextEncoder();
 
     // Generate a random nonce (12 bytes for AES-GCM)
@@ -373,11 +378,11 @@ const NCryptr = {
     return btoa(String.fromCharCode(...combinedBuffer))
   },
 
-  decrypt: async function (pin, cypherText) {
+  decrypt: async function (passphrase, cypherText) {
     const combinedData = new Uint8Array(atob(cypherText).split("").map(c => c.charCodeAt(0)));
     const iv = combinedData.subarray(0, 12);
     const encryptedBuffer = combinedData.subarray(12);
-    const key = await this.deriveKeyFromPIN(pin);
+    const key = await this.deriveKeyFromPassphrase(passphrase);
 
     const decryptedBuffer = await crypto.subtle.decrypt(
       {
@@ -391,7 +396,7 @@ const NCryptr = {
     return (new TextDecoder()).decode(decryptedBuffer)
   },
 
-  totp: async function (pin, secret, hashAlgorithm) {
+  totp: async function (passphrase, secret, hashAlgorithm) {
     const epoch = Math.round(new Date().getTime() / 1000.0);
     const data = this.utils.hexToBuf(
       this.utils.decToHex(Math.floor(epoch / 30)).padStart(16, "0")
@@ -399,7 +404,7 @@ const NCryptr = {
 
     const key = await crypto.subtle.importKey(
       "raw",
-      this.utils.hexToBuf(this.utils.base32ToHex(await this.decrypt(pin, secret))),
+      this.utils.hexToBuf(this.utils.base32ToHex(await this.decrypt(passphrase, secret))),
       {
         name: "HMAC",
         hash: hashAlgorithm,
@@ -494,8 +499,8 @@ const Secrets = {
 
     secret.secret += `\n\n\nCreated at ${new Date().toISOString()}`;
 
-    UI.showDoublePinDialog("Encrypt new secret", dialog => {
-      encryptSecrets(getPIN(dialog, true), secret.secret, secret.totpSecret).then(encrypted => {
+    UI.showDoublePassphraseDialog("Encrypt new secret", dialog => {
+      encryptSecrets(getPassphrase(dialog, true), secret.secret, secret.totpSecret).then(encrypted => {
         secret.secret = encrypted[0];
         secret.totpSecret = encrypted[1];
 
@@ -513,8 +518,8 @@ const Secrets = {
   remove: function(secretId, callback) {
     const secrets = this.get();
 
-    UI.showPinDialog("Delete the entry", dialog => {
-      NCryptr.decrypt(getPIN(dialog), secrets[secretId].secret).then(plaintext => {
+    UI.showPassphraseDialog("Delete the entry", dialog => {
+      NCryptr.decrypt(getPassphrase(dialog), secrets[secretId].secret).then(plaintext => {
         secrets.splice(secretId, 1);
         this.set(secrets);
         callback && callback(secretId);
@@ -534,11 +539,23 @@ const Secrets = {
 };
 
 const UI = {
+  escape: function(text) {
+    return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  },
+
   showSplash: function(target, message, timeout = 10000) {
-    const originalContent = target.innerHTML;
-    target.innerHTML = `<pre>${message.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</pre>`;
+    const originalContent = target.cloneNode(true).children;
+	const pre = document.createElement("pre");
+	pre.innerText = message;
+	target.replaceChildren(pre);
+	pre.addEventListener("pointerdown", event => {
+	  try {
+	    navigator.clipboard.writeText(message.split("\n")[0]);
+	  } catch (error) {}
+	});
+
     setTimeout(() => {
-      target.innerHTML = originalContent;
+      target.replaceChildren(...originalContent);
       registerEventListeners(target);
     }, timeout);
   },
@@ -557,7 +574,7 @@ const UI = {
           try {
            onOk && onOk(event.target);
           } catch (err) {
-            return this.showError(err);
+            return this.showError(err.message);
           }
           break;
         default:
@@ -575,7 +592,7 @@ const UI = {
       `<header>Error</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <pre>${message}</pre>
+    <pre>${this.escape(message)}</pre>
   </form>
 </section>
 <footer>
@@ -584,12 +601,12 @@ const UI = {
     )
   },
 
-  showPinDialog: function(title, onOk) {
+  showPassphraseDialog: function(title, onOk) {
     this.showModalDialog(
-      `<header>${title}</header>
+      `<header>${this.escape(title)}</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <label>PIN<input name="pin" type="password" required autocomplete="off" minlength="12" /></label>
+    <label>Passphrase<input name="passphrase" type="password" required autocomplete="off" minlength="12" /></label>
   </form>
 </section>
 <footer>
@@ -600,13 +617,13 @@ const UI = {
     )
   },
 
-  showDoublePinDialog: function(title, onOk) {
+  showDoublePassphraseDialog: function(title, onOk) {
     this.showModalDialog(
-      `<header>${title}</header>
+      `<header>${this.escape(title)}</header>
 <section>
   <form id="dialog_form" method="dialog">
-    <label>PIN<input name="pin" type="password" required autocomplete="off" minlength="12" /></label>
-    <label>Repeat the PIN<input name="pin_again" type="password" required autocomplete="off" minlength="12" /></label>
+    <label>Passphrase<input name="passphrase" type="password" required autocomplete="off" minlength="12" /></label>
+    <label>Repeat the passphrase<input name="passphrase_again" type="password" required autocomplete="off" minlength="12" /></label>
   </form>
 </section>
 <footer>
@@ -648,7 +665,7 @@ const UI = {
   renderSecret: function(secretId, secret) {
     const totpButton = secret.totpSecret ? `<button type="button" title="TOTP" aria-label="TOTP" data-action="totp">⏱</button>` : "";
     return `<li data-secret="${secretId}">\
-<span class="text-collapse">${secret.title.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</span>\
+<span class="text-collapse">${this.escape(secret.title)}</span>\
 <div class="grid-columns">\
 ${totpButton}\
 <button type="button" title="reveal" aria-label="reveal" data-action="reveal">👁</button>\
@@ -679,7 +696,7 @@ const handlers = {
       try {
         const secretId = Secrets.add(secret, UI.addSecret);
       } catch (err) {
-        return UI.showError(err);
+        return UI.showError(err.message);
       }
     })
   },
@@ -688,11 +705,11 @@ const handlers = {
     event.stopPropagation();
     const listItem = event.target.closest("li");
 
-    UI.showPinDialog("Reveal the secret", dialog => {
-      NCryptr.decrypt(getPIN(dialog), Secrets.get()[listItem.dataset.secret].secret).then(plaintext => {
+    UI.showPassphraseDialog("Reveal the secret", dialog => {
+      NCryptr.decrypt(getPassphrase(dialog), Secrets.get()[listItem.dataset.secret].secret).then(plaintext => {
         UI.showSplash(listItem, plaintext)
       }).catch(e => {
-        UI.showError(`Decryption failed! Please check the PIN\n\nDetails: ${e}`)
+        UI.showError(`Decryption failed! Please check the passphrase\n\nDetails: ${e}`)
       });
     });
   },
@@ -702,9 +719,9 @@ const handlers = {
     const listItem = event.target.closest("li");
     const secret = Secrets.get()[listItem.dataset.secret];
 
-    UI.showPinDialog("Generate TOTP", dialog => {
+    UI.showPassphraseDialog("Generate TOTP", dialog => {
       NCryptr.totp(
-        getPIN(dialog),
+        getPassphrase(dialog),
         secret.totpSecret,
         secret.totpHashAlgorithm,
       ).then(otp => {
@@ -716,7 +733,7 @@ const handlers = {
 
         navigator.clipboard.writeText(totp);
       }).catch(e => {
-        UI.showError(`Decryption failed! Please check the PIN\n\nDetails: ${e}`)
+        UI.showError(`Decryption failed! Please check the passphrase\n\nDetails: ${e}`)
       });
     });
   },
@@ -732,7 +749,7 @@ const handlers = {
         UI.reindexSecrets(listing);
       });
     } catch (err) {
-      return UI.showError(err);
+      return UI.showError(err.message);
     }
   },
 
@@ -804,6 +821,16 @@ Please save your document and reload it before making any changes to secrets.`
   NCryptr.SALT = salt;
   document.querySelector("main>ul").innerHTML = Secrets.get().map((secret, index) => UI.renderSecret(index, secret)).join("");
   registerEventListeners(document);
+});
+
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    document.querySelector("main>ul").innerHTML = "";
+	setTimeout(() => {
+	  document.querySelector("main>ul").innerHTML = Secrets.get().map((secret, index) => UI.renderSecret(index, secret)).join("");
+      registerEventListeners(document);
+	}, 5000)
+  }
 });
     </script>
   </head>
