@@ -257,7 +257,7 @@
     }
     </style>
     <script type="text/javascript">
-"use strict"
+"use strict";
 
 const save = () => {
   // notify user of unsaved changes
@@ -268,7 +268,7 @@ const save = () => {
     };
   }
 
-  if (window.location.protocol == "file:") {  // don't save if the file is openned locally
+  if (window.location.protocol === "file:") {  // don't save if the file is opened locally
     return
   }
 
@@ -306,7 +306,7 @@ const getPassphrase = (dialog, verify = false) => {
     throw new Error("Passphrase must contain at least one letter");
   }
 
-  if (verify && passphrase != dialog.querySelector("input[name='passphrase_again']")?.value) {
+  if (verify && passphrase !== dialog.querySelector("input[name='passphrase_again']")?.value) {
     throw new Error("The entered passphrase doesn't match. Please try again");
   }
 
@@ -318,7 +318,7 @@ const encryptSecrets = async function (passphrase, secret, totpSecret) {
     await NCryptr.encrypt(passphrase, secret),
     totpSecret ? await NCryptr.encrypt(passphrase, totpSecret) : null
   ]
-}
+};
 
 const NCryptr = {
   SALT: "",
@@ -375,11 +375,16 @@ const NCryptr = {
     combinedBuffer.set(iv)
     combinedBuffer.set(encryptedUint8Array, iv.length);
 
-    return btoa(String.fromCharCode(...combinedBuffer))
+    let binary = "";
+    for (const byte of combinedBuffer) {
+      binary += String.fromCharCode(byte);
+    }
+
+    return btoa(binary)
   },
 
-  decrypt: async function (passphrase, cypherText) {
-    const combinedData = new Uint8Array(atob(cypherText).split("").map(c => c.charCodeAt(0)));
+  decrypt: async function (passphrase, cipherText) {
+    const combinedData = new Uint8Array(atob(cipherText).split("").map(c => c.charCodeAt(0)));
     const iv = combinedData.subarray(0, 12);
     const encryptedBuffer = combinedData.subarray(12);
     const key = await this.deriveKeyFromPassphrase(passphrase);
@@ -397,14 +402,13 @@ const NCryptr = {
   },
 
   totp: async function (passphrase, secret, hashAlgorithm) {
-    const epoch = Math.round(new Date().getTime() / 1000.0);
-    const data = this.utils.hexToBuf(
-      this.utils.decToHex(Math.floor(epoch / 30)).padStart(16, "0")
-    );
+    const epoch = Math.floor(Date.now() / 1000);
+    const data = new ArrayBuffer(8);
+    new DataView(data).setBigUint64(0, BigInt(Math.floor(epoch / 30)));
 
     const key = await crypto.subtle.importKey(
       "raw",
-      this.utils.hexToBuf(this.utils.base32ToHex(await this.decrypt(passphrase, secret))),
+      this.utils.base32ToBytes(await this.decrypt(passphrase, secret)),
       {
         name: "HMAC",
         hash: hashAlgorithm,
@@ -437,30 +441,28 @@ const NCryptr = {
   },
 
   utils: {
-    base32ToHex: function (base32) {
-      const base32Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-      let bits = "";
-      let hex = "";
+    base32ToBytes: function (base32) {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+      const clean = base32.toUpperCase().replace(/[\s-]/g, "").replace(/=+$/, "");
+      const out = [];
+      let buffer = 0, bits = 0;
 
-      for (let i = 0; i < base32.length; i++) {
-        bits += base32Chars.indexOf(base32.charAt(i).toUpperCase()).toString(2).padStart(5, "0");
+      for (const ch of clean) {
+        const val = alphabet.indexOf(ch);
+        if (val === -1) {
+          throw new Error(`Invalid Base32 character "${ch}"`);
+        }
+
+        buffer = (buffer << 5) | val;
+        bits += 5;
+        if (bits >= 8) {
+          bits -= 8;
+          out.push((buffer >>> bits) & 0xff);
+          buffer &= (1 << bits) - 1;  // keep only unconsumed bits
+        }
       }
 
-      for (let i = 0; i + 4 <= bits.length; i += 4) {
-        hex = hex + parseInt(bits.substr(i, 4), 2).toString(16) ;
-      }
-
-      return hex
-    },
-
-    decToHex: s => (s < 15.5 ? '0' : '') + Math.round(s).toString(16),
-    hexToBuf: hex => {
-      const bytes = [];
-      for (let c = 0; c < hex.length; c += 2) {
-        bytes.push(parseInt(hex.substr(c, 2), 16));
-      }
-
-      return new Uint8Array(bytes);
+      return new Uint8Array(out);
     }
   }
 };
@@ -489,8 +491,12 @@ const Secrets = {
       throw new Error("Secret is required")
     }
 
-    if (secret.totpSecret && ! new Set(secret.totpSecret.toUpperCase()).isSubsetOf(new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567="))) {
-      throw new Error("TOTP secret must be a valid Base32 encoded string")
+    if (secret.totpSecret) {
+      secret.totpSecret = secret.totpSecret.toUpperCase().replace(/[\s-]/g, "").replace(/=+$/, "");
+      const key = NCryptr.utils.base32ToBytes(secret.totpSecret);  // throws on bad chars
+      if (key.length < 10) {
+        throw new Error("TOTP secret is too short (minimum 80 bits)");
+      }
     }
 
     if (secret.totpHashAlgorithm !== "SHA-1") {
@@ -510,7 +516,7 @@ const Secrets = {
 
         callback && callback(secretId, secret);
       }).catch(e => {
-        UI.showError(`Encryption failed\n\nDetails: ${e}`)
+        UI.showError(`Encryption failed!\n\nDetails: ${e}`)
       });
     });
   },
@@ -545,14 +551,12 @@ const UI = {
 
   showSplash: function(target, message, timeout = 10000) {
     const originalContent = target.cloneNode(true).children;
-	const pre = document.createElement("pre");
-	pre.innerText = message;
-	target.replaceChildren(pre);
-	pre.addEventListener("pointerdown", event => {
-	  try {
-	    navigator.clipboard.writeText(message.split("\n")[0]);
-	  } catch (error) {}
-	});
+    const pre = document.createElement("pre");
+    pre.innerText = message;
+    target.replaceChildren(pre);
+    pre.addEventListener("pointerdown", event => {
+      navigator.clipboard?.writeText(message.split("\n")[0]).catch(() => {});
+    });
 
     setTimeout(() => {
       target.replaceChildren(...originalContent);
@@ -572,7 +576,7 @@ const UI = {
           return true;
         case "ok":
           try {
-           onOk && onOk(event.target);
+            onOk && onOk(event.target);
           } catch (err) {
             return this.showError(err.message);
           }
@@ -598,7 +602,7 @@ const UI = {
 <footer>
   <button form="dialog_form" value="ok">Close</button>
 </footer>`
-    )
+    );
   },
 
   showPassphraseDialog: function(title, onOk) {
@@ -614,7 +618,7 @@ const UI = {
   <button form="dialog_form" formnovalidate value="cancel">Cancel</button>
 </footer>`,
       onOk
-    )
+    );
   },
 
   showDoublePassphraseDialog: function(title, onOk) {
@@ -631,7 +635,7 @@ const UI = {
   <button form="dialog_form" formnovalidate value="cancel">Cancel</button>
 </footer>`,
       onOk
-    )
+    );
   },
 
   showCreateDialog: function(onOk) {
@@ -650,7 +654,7 @@ const UI = {
   <button form="dialog_form" formnovalidate value="cancel">Cancel</button>
 </footer>`,
       onOk
-    )
+    );
   },
 
   addSecret: function(secretId, secret) {
@@ -694,11 +698,11 @@ const handlers = {
       };
 
       try {
-        const secretId = Secrets.add(secret, UI.addSecret);
+        Secrets.add(secret, UI.addSecret);
       } catch (err) {
         return UI.showError(err.message);
       }
-    })
+    });
   },
 
   reveal: event => {
@@ -731,9 +735,10 @@ const handlers = {
           totp + `\n\nValid for ${ 30 - (otp[1] % 30)} seconds (copied to clipboard)`
         );
 
-        navigator.clipboard.writeText(totp);
+        navigator.clipboard?.writeText(totp).catch(() => {});
       }).catch(e => {
-        UI.showError(`Decryption failed! Please check the passphrase\n\nDetails: ${e}`)
+        const hint = e.name === "OperationError" ? "Please check the passphrase" : "The stored TOTP secret appears to be invalid";
+        UI.showError(`Failed to generate TOTP! ${hint}\n\nDetails: ${e}`)
       });
     });
   },
@@ -800,14 +805,31 @@ const registerEventListeners = root => {
 };
 
 document.addEventListener("DOMContentLoaded", event => {
+  let secrets;
+  try {
+    secrets = Secrets.get();
+
+    if (!Array.isArray(secrets) || secrets.some(s => typeof s?.title !== "string" || typeof s?.secret !== "string")) {
+      throw new Error("Stored data has an unexpected format");
+    }
+  } catch (e) {
+    UI.showError(`The stored secrets could not be read. The file may be corrupted.\n\nRestore the file from a backup. No changes were made.\n\nDetails: ${e}`);
+    return;
+  }
+
   let salt = document.querySelector("data#salt").value;
   if (!salt) {
+    if (secrets.length) {
+      UI.showError("The salt is missing but this file contains secrets.\n\nRestore the file from a backup. No changes were made.");
+      return;
+    }
+
     salt = window.crypto.randomUUID();
     document.querySelector("data#salt").setAttribute("value", salt);
     save();
 
     alert(
-	  `⚠️ WARNING!
+      `⚠️ WARNING!
 
 A new cryptographic salt has been automatically generated.
 
@@ -819,17 +841,18 @@ Please save your document and reload it before making any changes to secrets.`
   }
 
   NCryptr.SALT = salt;
-  document.querySelector("main>ul").innerHTML = Secrets.get().map((secret, index) => UI.renderSecret(index, secret)).join("");
+  document.querySelector("main>ul").innerHTML = secrets.map((secret, index) => UI.renderSecret(index, secret)).join("");
   registerEventListeners(document);
 });
 
 document.addEventListener("keydown", event => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    document.getElementById("search_input").value = "";
     document.querySelector("main>ul").innerHTML = "";
-	setTimeout(() => {
-	  document.querySelector("main>ul").innerHTML = Secrets.get().map((secret, index) => UI.renderSecret(index, secret)).join("");
+    setTimeout(() => {
+      document.querySelector("main>ul").innerHTML = Secrets.get().map((secret, index) => UI.renderSecret(index, secret)).join("");
       registerEventListeners(document);
-	}, 5000)
+    }, 5000);
   }
 });
     </script>
@@ -847,7 +870,7 @@ document.addEventListener("keydown", event => {
       <search class="top-controls">
         <button autofocus="" type="button" title="new secret" aria-label="new secret" data-action="newSecret">New</button>
         <div>
-          <input type="search" placeholder="Search" data-keyup="search">
+          <input id="search_input" type="search" placeholder="Search" data-keyup="search">
           <button class="stripped" type="button" title="information" aria-label="information" data-action="info">ⓘ</button>
         </div>
         <dialog id="info_dialog">
@@ -857,9 +880,10 @@ document.addEventListener("keydown", event => {
               <p>
                 Simple secure secret storage.
                 <a rel="noopener noreferrer" target="_blank" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API">WebCrypto API</a>
-                is used for securely storing all PIN protected secrets.
+                is used for securely storing all passphrase protected secrets.
                 <br/><br/>
                 The page can be saved locally (<code>Ctrl+s</code>) and then accessed as is.
+                For more information see <a rel="noopener noreferrer" target="_blank" href="https://github.com/vladimir-poghosyan/Aralez/blob/main/README.md">project's README</a>.
                 <br/><br/>
                 Author: Vladimir Poghosyan
                 Source: <a rel="noopener noreferrer" target="_blank" href="https://github.com/vladimir-poghosyan/aralez">GitHub</a>
