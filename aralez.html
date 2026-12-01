@@ -782,7 +782,7 @@ const handlers = {
   search: event => {
     const phrase = event.target.value.toLowerCase();
     document.body.querySelectorAll("ul li").forEach(listItem => {
-      if (!phrase || listItem.querySelector("span").innerText.toLowerCase().includes(phrase)) {
+      if (!phrase || listItem.querySelector("span")?.innerText.toLowerCase().includes(phrase)) {
         listItem.style.display = "flex";
       } else {
         listItem.style.display = "none";
